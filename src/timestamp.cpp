@@ -12,6 +12,11 @@ static bool starts_with_marker(const std::string &piece) {
     return piece.size() >= 3 && piece.compare(0, 3, SP_MARKER) == 0;
 }
 
+// WordPiece continuation token: starts with ##
+static bool is_wordpiece_continuation(const std::string &piece) {
+    return piece.size() >= 2 && piece[0] == '#' && piece[1] == '#';
+}
+
 static bool is_sentence_end(const std::string &word) {
     if (word.empty())
         return false;
@@ -19,11 +24,25 @@ static bool is_sentence_end(const std::string &word) {
     return last == '.' || last == '?' || last == '!';
 }
 
+// Detect vocab format from pieces
+enum class VocabFormat { SentencePiece, WordPiece };
+static VocabFormat detect_format(const std::vector<std::string> &pieces) {
+    for (const auto &p : pieces) {
+        if (starts_with_marker(p))
+            return VocabFormat::SentencePiece;
+        if (is_wordpiece_continuation(p))
+            return VocabFormat::WordPiece;
+    }
+    return VocabFormat::SentencePiece;
+}
+
 std::vector<WordTimestamp>
 group_timestamps(const std::vector<TimestampedToken> &tokens,
                  const std::vector<std::string> &pieces, TimestampMode mode) {
     if (tokens.empty())
         return {};
+
+    auto fmt = detect_format(pieces);
 
     std::vector<WordTimestamp> words;
     std::string current_word;
@@ -38,20 +57,28 @@ group_timestamps(const std::vector<TimestampedToken> &tokens,
 
         const std::string &piece = pieces[tok.token_id];
 
-        // Check if this token starts a new word (has ▁ prefix)
-        bool new_word = starts_with_marker(piece);
+        bool new_word;
+        if (fmt == VocabFormat::WordPiece) {
+            // WordPiece: new word = no ## prefix
+            new_word = !is_wordpiece_continuation(piece) &&
+                       !current_word.empty();
+        } else {
+            // SentencePiece: new word = has ▁ prefix
+            new_word = starts_with_marker(piece);
+        }
 
         if (new_word && !current_word.empty()) {
-            // Flush the current word
             words.push_back({current_word, frame_to_seconds(word_start_frame),
                              frame_to_seconds(word_end_frame)});
             current_word.clear();
             word_start_frame = tok.start_frame;
         }
 
-        // Append piece to current word (strip ▁ if present)
+        // Append piece to current word (strip markers)
         if (starts_with_marker(piece)) {
             current_word += piece.substr(3);
+        } else if (is_wordpiece_continuation(piece)) {
+            current_word += piece.substr(2);
         } else {
             current_word += piece;
         }

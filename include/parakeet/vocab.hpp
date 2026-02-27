@@ -21,8 +21,12 @@ class Tokenizer {
     size_t vocab_size() const { return pieces_.size() + 1; } // +1 for blank
     const std::vector<std::string> &pieces() const { return pieces_; }
 
+    enum class VocabFormat { SentencePiece, WordPiece };
+    VocabFormat format() const { return format_; }
+
   private:
     std::vector<std::string> pieces_; // index i = piece for token ID i
+    VocabFormat format_ = VocabFormat::SentencePiece;
 };
 
 } // namespace parakeet

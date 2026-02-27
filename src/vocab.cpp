@@ -24,43 +24,68 @@ void Tokenizer::load(const std::string &vocab_path) {
             pieces_.push_back(line);
         }
     }
+
+    // Detect format: if any piece starts with ##, it's WordPiece
+    format_ = VocabFormat::SentencePiece;
+    for (const auto &p : pieces_) {
+        if (p.size() >= 2 && p[0] == '#' && p[1] == '#') {
+            format_ = VocabFormat::WordPiece;
+            break;
+        }
+    }
 }
 
 std::string Tokenizer::decode(const std::vector<int> &token_ids) const {
     std::string result;
 
-    for (int id : token_ids) {
-        // Token IDs are 0-indexed: ID N -> pieces_[N]
-        if (id < 0 || id >= static_cast<int>(pieces_.size())) {
-            result += "[" + std::to_string(id) + "]";
-            continue;
+    if (format_ == VocabFormat::WordPiece) {
+        // WordPiece: ## prefix = continuation, otherwise new word
+        for (int id : token_ids) {
+            if (id < 0 || id >= static_cast<int>(pieces_.size())) {
+                result += "[" + std::to_string(id) + "]";
+                continue;
+            }
+            const std::string &piece = pieces_[id];
+            if (piece.size() >= 2 && piece[0] == '#' && piece[1] == '#') {
+                result += piece.substr(2);
+            } else {
+                if (!result.empty())
+                    result += ' ';
+                result += piece;
+            }
+        }
+    } else {
+        // SentencePiece: concatenate pieces, then replace ▁ with space
+        for (int id : token_ids) {
+            if (id < 0 || id >= static_cast<int>(pieces_.size())) {
+                result += "[" + std::to_string(id) + "]";
+                continue;
+            }
+            result += pieces_[id];
         }
 
-        const std::string &piece = pieces_[id];
-        result += piece;
-    }
-
-    // Replace SentencePiece word boundary marker (U+2581 = \xe2\x96\x81) with
-    // space
-    const std::string marker = "\xe2\x96\x81";
-    std::string output;
-    size_t pos = 0;
-    while (pos < result.size()) {
-        if (pos + 3 <= result.size() && result.compare(pos, 3, marker) == 0) {
-            output += ' ';
-            pos += 3;
-        } else {
-            output += result[pos];
-            ++pos;
+        const std::string marker = "\xe2\x96\x81";
+        std::string output;
+        size_t pos = 0;
+        while (pos < result.size()) {
+            if (pos + 3 <= result.size() &&
+                result.compare(pos, 3, marker) == 0) {
+                output += ' ';
+                pos += 3;
+            } else {
+                output += result[pos];
+                ++pos;
+            }
         }
+        result = output;
     }
 
     // Strip leading space
-    if (!output.empty() && output[0] == ' ') {
-        output.erase(0, 1);
+    if (!result.empty() && result[0] == ' ') {
+        result.erase(0, 1);
     }
 
-    return output;
+    return result;
 }
 
 } // namespace parakeet
